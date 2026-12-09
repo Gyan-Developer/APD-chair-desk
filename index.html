@@ -1,0 +1,348 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+<meta charset="utf-8">
+<title>APD Chair Desk</title>
+<meta name="claude:search" content="A timer and motion-vote tool for running an Asian Parliamentary Debate round. The chair enters three motions, runs a 5-minute ranking and veto vote, a 25-minute prep clock, then times eight speeches in standard or short format with POI bell cues, POI counters, oral adjudication timers, a verdict reveal and CSV export. Dark and light themes, keyboard shortcuts. Similar to a debate timekeeper app.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<script>try{var t=localStorage.getItem('apd-theme');var d=t?t==='dark':matchMedia('(prefers-color-scheme: dark)').matches;document.documentElement.classList.toggle('dark',d)}catch(e){}</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@400;600;800&family=JetBrains+Mono:wght@700;800&display=swap" rel="stylesheet">
+<script src="https://cdn.tailwindcss.com/3.4.17"></script>
+<script>tailwind.config={darkMode:'class'}</script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.3.1/umd/react.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.3.1/umd/react-dom.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.9/babel.min.js"></script>
+<style>
+:root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{font-family:'Bricolage Grotesque',system-ui,-apple-system,'Segoe UI',sans-serif}
+.clock{font-family:'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-variant-numeric:tabular-nums;letter-spacing:-.02em}
+button:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px solid #f59e0b;outline-offset:2px}
+@keyframes flip{to{transform:rotateY(1800deg)}}
+@media print{header,footer,button,nav{display:none!important}*{background:#fff!important;color:#000!important}}
+</style>
+</head>
+<body class="bg-stone-100 text-stone-900 dark:bg-zinc-950 dark:text-stone-100 min-h-screen">
+<div id="root"></div>
+<script type="text/babel">
+const {useState,useEffect,useRef}=React;
+const SP=[
+ {k:'PM',n:'Prime Minister',t:'gov',d:420},
+ {k:'LO',n:'Leader of Opposition',t:'opp',d:420},
+ {k:'DPM',n:'Deputy Prime Minister',t:'gov',d:420},
+ {k:'DLO',n:'Deputy Leader of Opposition',t:'opp',d:420},
+ {k:'GW',n:'Government Whip',t:'gov',d:420},
+ {k:'OW',n:'Opposition Whip',t:'opp',d:420},
+ {k:'Opp Reply',n:'Opposition Reply',t:'opp',d:240,reply:true},
+ {k:'Gov Reply',n:'Government Reply',t:'gov',d:240,reply:true}];
+const T={gov:{name:'Government',txt:'text-emerald-600 dark:text-emerald-400',bar:'bg-emerald-500',edge:'border-emerald-500',soft:'bg-emerald-500/10',solid:'bg-emerald-600 hover:bg-emerald-500 text-white'},
+ opp:{name:'Opposition',txt:'text-rose-600 dark:text-rose-400',bar:'bg-rose-500',edge:'border-rose-500',soft:'bg-rose-500/10',solid:'bg-rose-600 hover:bg-rose-500 text-white'}};
+const BADGE={amber:'bg-amber-500/15 text-amber-700 dark:text-amber-300 ring-amber-500/40',green:'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 ring-emerald-500/40',orange:'bg-orange-500/15 text-orange-700 dark:text-orange-300 ring-orange-500/50',red:'bg-red-500/15 text-red-700 dark:text-red-300 ring-red-500/50'};
+const ICONS={play:'<polygon points="6 3 20 12 6 21 6 3"/>',pause:'<rect x="14" y="4" width="4" height="16" rx="1"/><rect x="6" y="4" width="4" height="16" rx="1"/>',reset:'<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/>',next:'<polygon points="5 4 15 12 5 20 5 4"/><line x1="19" x2="19" y1="5" y2="19"/>',bell:'<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>',sun:'<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>',moon:'<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>',vol:'<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/>',mute:'<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="22" x2="16" y1="9" y2="15"/><line x1="16" x2="22" y1="9" y2="15"/>',down:'<path d="m6 9 6 6 6-6"/>',check:'<path d="M20 6 9 17l-5-5"/>',ban:'<circle cx="12" cy="12" r="10"/><path d="m4.9 4.9 14.2 14.2"/>'};
+const Ic=({n,s=18})=><svg width={s} height={s} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" dangerouslySetInnerHTML={{__html:ICONS[n]}}/>;
+const B="inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 font-semibold transition active:scale-95 disabled:opacity-40 disabled:pointer-events-none";
+const BP=B+" bg-amber-500 text-zinc-950 hover:bg-amber-400";
+const BS=B+" bg-stone-200 text-stone-800 hover:bg-stone-300 dark:bg-zinc-800 dark:text-stone-100 dark:hover:bg-zinc-700";
+const P="rounded-2xl border border-stone-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-5";
+const INP="w-full rounded-xl border border-stone-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-3 py-2.5";
+const pad=n=>String(n).padStart(2,'0');
+const mmss=s=>pad(Math.floor(s/60))+':'+pad(s%60);
+const fmt=(ms,dur,mode='down')=>{const s=Math.floor(ms/1000);if(mode==='up')return{t:mmss(s),over:s>dur,s};const r=dur-s;return{t:r>=0?mmss(r):'+'+mmss(-r),over:r<0,s}};
+
+/* Audio: all sounds synthesised with the Web Audio API */
+let ctx,muted=false;
+const ac=()=>{if(!ctx){ctx=new(window.AudioContext||window.webkitAudioContext)()}if(ctx.state==='suspended')ctx.resume();return ctx};
+function tone(f,t0,d,type='sine',g=.35){const c=ac(),o=c.createOscillator(),v=c.createGain();o.type=type;o.frequency.value=f;o.connect(v);v.connect(c.destination);const s=c.currentTime+t0;v.gain.setValueAtTime(.0001,s);v.gain.exponentialRampToValueAtTime(g,s+.01);v.gain.exponentialRampToValueAtTime(.0001,s+d);o.start(s);o.stop(s+d+.05)}
+const bell=(n=1,force)=>{if(muted&&!force)return;for(let i=0;i<n;i++){const t=i*.55;tone(880,t,.9);tone(1760,t,.5,'sine',.15);tone(2640,t,.3,'sine',.06)}};
+const triple=force=>{if(muted&&!force)return;for(let i=0;i<3;i++)tone(1200,i*.22,.16,'square',.18)};
+const gavel=()=>{if(muted)return;for(let i=0;i<2;i++){tone(180,i*.18,.12,'triangle',.6);tone(90,i*.18,.2,'sine',.6)}};
+const testSound=()=>{bell(1,true);setTimeout(()=>bell(2,true),1000);setTimeout(()=>triple(true),2400)};
+const ring=n=>n===3?triple():bell(n);
+const parseT=s=>{const p=String(s).split(':').map(x=>+x||0);return Math.max(0,p.length>1?p[0]*60+p[1]:p[0])};
+
+/* POI protection rules by elapsed seconds */
+const FMT={std:{c:420,r:240,prep:1500,poi:[60,360]},short:{c:240,r:120,prep:900,poi:[30,210]}};
+function cue(sp,t){if(sp.reply&&t===sp.d-60)bell(1);if(!sp.reply&&(t===sp.o||t===sp.x))bell(1);if(t===sp.d)bell(2);if(t===sp.d+15)triple()}
+function status(sp,s){
+ if(sp.reply)return s<sp.d?['Protected Time: No POIs','amber']:s<sp.d+15?['Grace Period (15s)','orange']:['Overtime: Conclude Speech','red'];
+ if(s<sp.o)return['Protected Time','amber'];if(s<sp.x)return['POIs Open','green'];if(s<sp.d)return['Protected Time','amber'];if(s<sp.d+15)return['Grace Period (15s)','orange'];return['Overtime: Conclude Speech','red']}
+
+function resolve(R,F,N){
+ const all=[0,1,2],M=i=>'Motion '+(i+1),steps=[];
+ const by=i=>[!F.gov&&R.gov[i]===3&&N.gov,!F.opp&&R.opp[i]===3&&N.opp].filter(Boolean).join(' and ');
+ const vet=all.filter(i=>by(i)),surv=all.filter(i=>!vet.includes(i));
+ steps.push(vet.length?'Vetoes (ranked 3rd): '+vet.map(i=>M(i)+' by '+by(i)).join('; ')+'.':'No motion was vetoed.');
+ if(F.gov||F.opp)steps.push('Veto forfeited by '+[F.gov&&N.gov,F.opp&&N.opp].filter(Boolean).join(' and ')+'. Their 3rd ranks still count in the sums.');
+ const pool=surv.length?surv:all;
+ steps.push(surv.length?'Surviving: '+surv.map(M).join(', ')+'.':'No motion survives, so all three are compared by combined rank.');
+ const sum=i=>R.gov[i]+R.opp[i];
+ if(pool.length>1)steps.push('Combined ranks ('+N.gov+' + '+N.opp+'): '+pool.map(i=>M(i)+' = '+R.gov[i]+' + '+R.opp[i]+' = '+sum(i)).join('; ')+'.');
+ const m=Math.min(...pool.map(sum)),top=pool.filter(i=>sum(i)===m);
+ if(top.length===1){steps.push(pool.length===1?M(top[0])+' is the only survivor, so it is selected with no tie-breaker.':M(top[0])+' has the lowest combined rank ('+m+').');return{steps,winner:top[0],tie:null}}
+ steps.push('Tie at combined rank '+m+' between '+top.map(M).join(' and ')+'. A coin toss decides between them.');
+ return{steps,winner:null,tie:top}}
+function useClock(init,onSec){
+ const[ms,setMs]=useState(init),[run,setRun]=useState(false);
+ const r=useRef({cur:init,base:init,start:0,last:Math.floor(init/1000)});
+ const cb=useRef(onSec);cb.current=onSec;
+ useEffect(()=>{if(!run)return;const R=r.current;R.base=R.cur;R.start=Date.now();
+  const id=setInterval(()=>{const e=R.base+Date.now()-R.start;R.cur=e;setMs(e);const s=Math.floor(e/1000);while(R.last<s){R.last++;cb.current&&cb.current(R.last)}},100);
+  return()=>clearInterval(id)},[run]);
+ const set=v=>{const R=r.current;R.cur=R.base=v;R.last=Math.floor(v/1000);setMs(v);setRun(false)};
+ return{ms,run,start:()=>setRun(true),pause:()=>setRun(false),toggle:()=>setRun(x=>!x),reset:()=>set(0),set}}
+
+const load=()=>{try{return JSON.parse(localStorage.getItem('apd-state'))||{}}catch(e){return{}}};
+
+function TimerPanel({label,c,dur,toggle,note,big}){
+ const f=fmt(c.ms,dur);
+ return <div className={P+" text-center"}>
+  <div className="text-sm text-stone-500 dark:text-zinc-400">{label}</div>
+  <div className={"clock font-extrabold leading-none my-4 "+(f.over?'text-red-500':'')} style={{fontSize:big?'clamp(4.5rem,22vw,14rem)':'clamp(3.5rem,13vw,7rem)'}}>{f.t}</div>
+  <div className="flex justify-center gap-2 flex-wrap">
+   <button className={BP} onClick={toggle}><Ic n={c.run?'pause':'play'}/>{c.run?'Pause':c.ms>0?'Resume':'Start'}</button>
+   <button className={BS} onClick={c.reset}><Ic n="reset"/>Reset</button></div>{note}</div>}
+
+function OACard({name,def,active}){const[m,setM]=useState(def);const c=useClock(0,t=>{if(t===m*60-60)bell(1);if(t===m*60)bell(2)});
+ useEffect(()=>{if(!active)c.pause()},[active]);
+ return <TimerPanel big label={name} c={c} dur={m*60} toggle={()=>{ac();c.toggle()}} note={<label className="block mt-3 text-sm">Minutes <input type="number" min="1" className={INP+" w-20 inline-block ml-2"} value={m} onChange={e=>setM(Math.max(1,+e.target.value||1))}/></label>}/>}
+
+function App(){
+ const S=useRef(load()).current;
+ const[stage,setStage]=useState(S.stage||'setup');
+ const[motions,setMotions]=useState(S.motions||['','','']);
+ const[teams,setTeams]=useState(S.teams||{gov:'',opp:''});
+ const[hide,setHide]=useState(!!S.hide);
+  const[forfeit,setForfeit]=useState(S.forfeit||{gov:false,opp:false});
+ const[ranks,setRanks]=useState(S.ranks||{gov:[0,0,0],opp:[0,0,0]});
+ const[selected,setSelected]=useState(S.selected??null);
+ const[tie,setTie]=useState('');
+ const[started,setStarted]=useState(!!S.started);
+ const[idx,setIdx]=useState(S.idx||0);
+ const[times,setTimes]=useState(S.times||Array(8).fill(0));
+ const[tmode,setTmode]=useState(S.tmode||'down');
+ const[dark,setDark]=useState(document.documentElement.classList.contains('dark'));
+ const[sound,setSound]=useState(S.sound!==false);
+ const[bar,setBar]=useState(true);
+ const[format,setFormat]=useState(S.format||'std');
+ const[slides,setSlides]=useState(S.slides||['','','']);
+ const[stats,setStats]=useState(S.stats||SP.map(()=>({a:0,o:0})));
+ const[adjN,setAdjN]=useState(S.adjN||3);
+ const[oaMin,setOaMin]=useState(S.oaMin||7);
+ const[adjNames,setAdjNames]=useState(S.adjNames||'');
+ const[verdict,setVerdict]=useState(S.verdict||{win:null,split:'',best:'',shown:false});
+ const[tied,setTied]=useState([]);
+ const[spin,setSpin]=useState(false);
+ const[cr,setCr]=useState(false);
+ const[copied,setCopied]=useState(false);
+ const[bells,setBells]=useState(S.bells||SP.map(()=>[]));
+ const[edit,setEdit]=useState(null);
+ const[oaIdx,setOaIdx]=useState(0);
+ const fired=useRef(new Set());
+ const bellsRef=useRef(bells);bellsRef.current=bells;
+ const fm=FMT[format];
+ const SPL=SP.map(s=>({...s,d:s.reply?fm.r:fm.c,o:fm.poi[0],x:fm.poi[1]}));
+ const splRef=useRef(SPL);splRef.current=SPL;
+ const prepRef=useRef(fm.prep);prepRef.current=fm.prep;
+ const idxRef=useRef(idx);idxRef.current=idx;
+ muted=!sound;
+ const vc=useClock(S.vms||0,t=>{if(t===300)bell(2)});
+ const pc=useClock(S.pms||0,t=>{if(t===prepRef.current-300)bell(1);if(t===prepRef.current)bell(2)});
+ const dc=useClock(S.dms||0,t=>{const i=idxRef.current,sp=splRef.current[i];const once=k=>{if(fired.current.has(k))return false;fired.current.add(k);return true};
+  if(once(i+'-'+t))cue(sp,t);
+  (bellsRef.current[i]||[]).forEach(b=>{const e=b.m==='r'?sp.d-b.t:b.t;if(e===t&&once(i+'-b'+b.id))ring(b.n)})});
+ const poi=useClock(0,t=>{if(t>=15){poi.pause();bell(1)}});
+ const tn=t=>teams[t].trim()||T[t].name;
+
+ useEffect(()=>{document.documentElement.classList.toggle('dark',dark);try{localStorage.setItem('apd-theme',dark?'dark':'light')}catch(e){}},[dark]);
+ useEffect(()=>{try{localStorage.setItem('apd-state',JSON.stringify({stage,motions,teams,hide,forfeit,ranks,selected,started,idx,times,tmode,sound,format,slides,stats,adjN,oaMin,adjNames,verdict,bells,vms:vc.ms,pms:pc.ms,dms:dc.ms}))}catch(e){}},
+  [stage,motions,teams,hide,forfeit,ranks,selected,started,idx,times,tmode,sound,format,slides,stats,adjN,oaMin,adjNames,verdict,bells,Math.floor(vc.ms/1000),Math.floor(pc.ms/1000),Math.floor(dc.ms/1000)]);
+
+ const sel=(i,note='')=>{setSelected(i);setTie(note);vc.pause()};
+ 
+ const setRank=(team,i,r)=>{const a=ranks[team].map(x=>x===r?0:x);a[i]=ranks[team][i]===r?0:r;setRanks({...ranks,[team]:a});setSelected(null);setTie('')};
+ const totals=[0,1,2].map(i=>ranks.gov[i]+ranks.opp[i]);
+ const rankFull=ranks.gov.every(Boolean)&&ranks.opp.every(Boolean);
+ const res=rankFull?resolve(ranks,forfeit,{gov:tn('gov'),opp:tn('opp')}):null;
+ useEffect(()=>{if(res&&selected==null&&res.winner!=null)sel(res.winner)},[ranks,forfeit,selected]);
+ const flip=()=>{setSpin(true);setTimeout(()=>{setSpin(false);const c=res.tie;sel(c[Math.floor(Math.random()*c.length)],'Coin toss between '+c.map(i=>'Motion '+(i+1)).join(' and ')+' chose the final motion.')},1400)};
+ const resetVote=()=>{setTied([]);setForfeit({gov:false,opp:false});setRanks({gov:[0,0,0],opp:[0,0,0]});setSelected(null);setTie('');setStarted(false);vc.reset()};
+ const tv=()=>{ac();setStarted(true);vc.toggle()};
+ const tp=()=>{ac();pc.toggle()};
+ const td=()=>{ac();dc.toggle()};
+ const go=i=>{if(i<0||i>7)return;setEdit(null);const t=[...times];t[idx]=dc.ms;setTimes(t);setIdx(i);dc.set(t[i]||0);poi.reset()};
+ const poiBtn=()=>{ac();if(poi.run)poi.reset();else{poi.set(0);poi.start()}};
+ const resetD=()=>{fired.current=new Set([...fired.current].filter(k=>!k.startsWith(idx+'-')));dc.reset()};
+ const addBell=()=>setBells(bells.map((a,i)=>i===idx?[...a,{id:Date.now(),t:60,m:'e',label:'',n:1}]:a));
+ const upBell=(id,p)=>setBells(bells.map((a,i)=>i===idx?a.map(b=>b.id===id?{...b,...p}:b):a));
+ const delBell=id=>setBells(bells.map((a,i)=>i===idx?a.filter(b=>b.id!==id):a));
+ const adj=d=>dc.set(Math.max(0,dc.ms+(tmode==='down'?-d:d)*1000));
+ const bump=(i,k,d)=>setStats(stats.map((s,j)=>j===i?{...s,[k]:Math.max(0,s[k]+d)}:s));
+
+ const act=useRef();
+ act.current={
+  toggle:()=>stage==='veto'?tv():stage==='prep'?tp():stage==='debate'&&td(),
+  reset:()=>stage==='veto'?vc.reset():stage==='prep'?pc.reset():stage==='debate'&&resetD(),
+  next:()=>stage==='debate'&&go(idx+1),prev:()=>stage==='debate'&&go(idx-1),poi:()=>stage==='debate'&&bump(idx,'a',1)};
+ useEffect(()=>{const h=e=>{const tg=e.target.tagName;if(tg==='INPUT'||tg==='TEXTAREA'||e.metaKey||e.ctrlKey||e.altKey)return;
+  const k=e.key.toLowerCase();
+  if(e.key===' '){e.preventDefault();if(e.repeat)return;if(tg==='BUTTON')e.target.blur();act.current.toggle()}
+  else if(k==='r')act.current.reset();else if(k==='n'||e.key==='ArrowRight')act.current.next();else if(e.key==='ArrowLeft')act.current.prev();else if(k==='p')act.current.poi();else if(k==='b'){ac();gavel()}};
+  addEventListener('keydown',h);return()=>removeEventListener('keydown',h)},[]);
+
+ const ready=motions.every(m=>m.trim());
+ const finalText=selected!=null?motions[selected]:null;
+ const STAGES=[['setup','Setup'],['veto','Motion vote'],['prep','Prep'],['debate','Debate'],['oa','Oral adjudications'],['verdict','Verdict']];
+
+ /* ---------- views ---------- */
+ const Setup=<div className="grid lg:grid-cols-[1fr_20rem] gap-5">
+  <div className={P+" space-y-4"}>
+   <h2 className="text-xl font-extrabold">Enter the three motions</h2>
+   {motions.map((m,i)=><label key={i} className="block"><span className="text-sm text-stone-500 dark:text-zinc-400">Motion {i+1}</span>
+    <textarea rows={2} className={INP+" mt-1"} placeholder="This House would..." value={m} onChange={e=>setMotions(motions.map((x,j)=>j===i?e.target.value:x))}/>
+    <details className="mt-1"><summary className="text-sm cursor-pointer text-amber-600 dark:text-amber-300">Info slide{slides[i]?' (added)':''}</summary><textarea rows={2} className={INP+" mt-1"} placeholder="Background or definitions (optional)" value={slides[i]} onChange={e=>setSlides(slides.map((x,j)=>j===i?e.target.value:x))}/></details></label>)}
+  </div>
+  <div className={P+" space-y-4 self-start"}>
+   <h2 className="text-xl font-extrabold">Round details</h2>
+   {['gov','opp'].map(t=><label key={t} className="block"><span className={"text-sm "+T[t].txt}>{T[t].name} team name (optional)</span>
+    <input className={INP+" mt-1"} value={teams[t]} onChange={e=>setTeams({...teams,[t]:e.target.value})}/></label>)}
+   <p className="text-sm text-stone-500 dark:text-zinc-400">Teams rank the three motions 1st to 3rd. A 3rd rank is a veto.</p>
+   <div><div className="text-sm text-stone-500 dark:text-zinc-400 mb-1">Format</div><div className="grid grid-cols-2 gap-2">{[['std','Standard (7 / 4 min)'],['short','Short (4 / 2 min)']].map(([k,l])=><button key={k} onClick={()=>setFormat(k)} className={B+" text-sm "+(format===k?'bg-amber-500 text-zinc-950':'bg-stone-200 dark:bg-zinc-800')}>{l}</button>)}</div></div>
+   <div className="grid grid-cols-2 gap-2"><label className="text-sm">Adjudicators<input type="number" min="1" max="7" className={INP+" mt-1"} value={adjN} onChange={e=>setAdjN(Math.min(7,Math.max(1,+e.target.value||1)))}/></label><label className="text-sm">OA minutes<input type="number" min="1" className={INP+" mt-1"} value={oaMin} onChange={e=>setOaMin(Math.max(1,+e.target.value||1))}/></label></div>
+   <input className={INP} placeholder="Judge names, comma separated (optional)" value={adjNames} onChange={e=>setAdjNames(e.target.value)}/>
+   <label className="flex items-center gap-2"><input type="checkbox" checked={hide} onChange={e=>setHide(e.target.checked)} className="w-5 h-5 accent-amber-500"/>Hide motions until the timer starts</label>
+   <button className={BP+" w-full"} disabled={!ready} onClick={()=>{resetVote();setStage('veto')}}><Ic n="play"/>Begin motion vote</button>
+   {!ready&&<p className="text-sm text-stone-500 dark:text-zinc-400">Fill in all three motions to begin.</p>}
+  </div></div>;
+
+ const hidden=hide&&!started&&selected==null;
+ const timeUp=vc.ms>=300000&&selected==null;
+ const Veto=<div className="space-y-5">
+  <TimerPanel label="Voting time" c={vc} dur={300} toggle={tv}/>
+  {selected!=null?<div className="rounded-2xl border-2 border-amber-400 bg-amber-400/10 p-6">
+    <div className="text-sm text-amber-700 dark:text-amber-300">Final motion</div>
+    <p className="text-2xl md:text-4xl font-extrabold mt-1">{finalText}</p>
+    {slides[selected]&&<p className="mt-2"><b>Info slide:</b> {slides[selected]}</p>}
+    {tie&&<p className="mt-2 text-sm">{tie}</p>}
+    <div className="mt-4 flex gap-2 flex-wrap"><button className={BP} onClick={()=>setStage('prep')}><Ic n="play"/>Start prep time</button><button className={BS} onClick={resetVote}><Ic n="reset"/>Redo vote</button></div></div>
+   :timeUp&&<div className="rounded-2xl border-2 border-red-500 bg-red-500/10 p-4 font-semibold">Voting time is up. The Chair must finalise a motion using Chair pick.</div>}
+  <div className="grid md:grid-cols-3 gap-4">{[0,1,2].map(i=>{
+   const dead=(!forfeit.gov&&ranks.gov[i]===3)||(!forfeit.opp&&ranks.opp[i]===3),win=selected===i;
+   return <div key={i} className={P+" flex flex-col gap-3 "+(win?'ring-2 ring-amber-400':'')+(dead?' opacity-60':'')}>
+    <div className="flex justify-between text-sm text-stone-500 dark:text-zinc-400"><span>Motion {i+1}</span>{win&&<span className="text-amber-600 dark:text-amber-300 font-semibold flex items-center gap-1"><Ic n="check" s={16}/>Selected</span>}</div>
+    <p className={"text-lg font-semibold min-h-[4.5rem] "+(dead?'line-through':'')}>{hidden?<span className="text-stone-400 dark:text-zinc-500 font-normal">Hidden until the timer starts</span>:motions[i]}</p>
+    {!hidden&&slides[i]&&<p className="text-sm rounded-lg bg-amber-400/10 border border-amber-400/40 p-2"><b>Info slide:</b> {slides[i]}</p>}
+    {!hidden&&<div className="space-y-2">{['gov','opp'].map(t=><div key={t} className="flex items-center gap-2"><span className={"text-sm flex-1 truncate "+T[t].txt}>{tn(t)}</span>
+      {[1,2,3].map(r=><button key={r} aria-label={'Rank '+r} onClick={()=>setRank(t,i,r)} className={"h-10 min-w-10 px-2 rounded-lg font-bold text-sm "+(ranks[t][i]===r?(r===3&&!forfeit[t]?'bg-red-600 text-white':T[t].solid):'bg-stone-200 dark:bg-zinc-800')}>{r===3&&!forfeit[t]?'3 Veto':r}</button>)}</div>)}
+      {rankFull&&<div className="text-sm text-stone-500 dark:text-zinc-400">Combined rank: <b>{totals[i]}</b></div>}</div>}
+    {!hidden&&<button className="text-sm underline text-stone-500 dark:text-zinc-400 self-start" onClick={()=>sel(i,'Chosen by the Chair.')}>Chair pick</button>}
+   </div>})}</div>
+  <div className={P+" space-y-2"}><div className="flex flex-wrap gap-4 text-sm">{['gov','opp'].map(t=><label key={t} className="flex items-center gap-2"><input type="checkbox" className="w-5 h-5 accent-amber-500" checked={forfeit[t]} onChange={e=>{setForfeit({...forfeit,[t]:e.target.checked});setSelected(null);setTie('')}}/>{tn(t)} forfeits its veto</label>)}</div>
+   <p className="text-sm text-stone-500 dark:text-zinc-400">Each team gives every motion a different rank. A 3rd rank vetoes that motion unless the team forfeits its veto.</p></div>
+  {res&&<div className={P}><h3 className="text-lg font-extrabold mb-2">How the motion was chosen</h3><ol className="list-decimal pl-5 space-y-1">{res.steps.map((x,k)=><li key={k}>{x}</li>)}{selected!=null&&tie&&<li>{tie}</li>}{selected!=null&&<li className="font-semibold">Final motion: Motion {selected+1}.</li>}</ol></div>}
+  {res&&res.tie&&selected==null&&<div className={P+" flex items-center gap-5 flex-wrap"}><div className="clock w-20 h-20 rounded-full bg-amber-400 text-zinc-950 grid place-items-center text-3xl font-extrabold" style={spin?{animation:'flip 1.4s ease-in-out'}:{}}>{spin?'?':'M'}</div><div className="flex-1"><p className="font-semibold">Tie between {res.tie.map(i=>'Motion '+(i+1)).join(' and ')}.</p><button className={BP+" mt-2"} disabled={spin} onClick={flip}>Toss coin</button></div></div>}
+  {selected==null&&<button className={BS} onClick={resetVote}><Ic n="reset"/>Clear votes</button>}
+ </div>;
+
+ const MotionBox=<div className={P+" border-l-4 border-l-amber-400"}><div className="text-sm text-stone-500 dark:text-zinc-400">Motion</div>
+  <p className="text-2xl md:text-3xl font-extrabold mt-1">{finalText||'No motion selected yet. Go back to Motion vote.'}</p>{slides[selected]&&<p className="mt-2"><b>Info slide:</b> {slides[selected]}</p>}</div>;
+ const Prep=<div className="space-y-5">{MotionBox}
+  <TimerPanel big label="Preparation time" c={pc} dur={fm.prep} toggle={tp}
+   note={<div className="mt-5 flex justify-center items-center gap-2 flex-wrap text-sm text-stone-500 dark:text-zinc-400"><button className={BS} onClick={()=>pc.set(Math.max(0,pc.ms-60000))}>+1m</button><button className={BS} onClick={()=>pc.set(pc.ms+60000)}>-1m</button><span>Chimes at 5 minutes left and at time up.</span></div>}/>
+  <button className={BP} onClick={()=>setStage('debate')}><Ic n="next"/>Proceed to debate round</button></div>;
+
+ const sp=SPL[idx],f=fmt(dc.ms,sp.d,tmode),[lab,col]=status(sp,f.s),tm=T[sp.t];
+ const poiOpen=lab==='POIs Open';
+ const cb=(bells[idx]||[]).map(b=>({...b,e:b.m==='r'?sp.d-b.t:b.t})).filter(b=>b.e>0);
+ const ups=cb.filter(b=>b.e>f.s).sort((a,b)=>a.e-b.e);
+ const bt=e=>tmode==='down'?(e>sp.d?'+'+mmss(e-sp.d):mmss(sp.d-e)):mmss(e);
+ const applyEdit=()=>{if(edit==null)return;const neg=edit.trim().startsWith('+');const T=parseT(edit.replace('+',''));const e=tmode==='down'?(neg?sp.d+T:sp.d-T):T;dc.set(Math.max(0,e)*1000);setEdit(null)};
+ useEffect(()=>{if(!poiOpen)poi.reset()},[poiOpen]);
+ const pf=Math.max(0,15-Math.floor(poi.ms/1000));
+ const digit=col==='red'?'text-red-500':col==='orange'?'text-orange-500':'';
+ const Debate=<div className="space-y-4">
+  <div className={P+" py-3"}><button className="w-full flex items-center justify-between gap-3 text-left" onClick={()=>setBar(!bar)}>
+   <span className="font-semibold">Motion{bar?'':': '+(finalText||'none selected').slice(0,60)}</span><span className={"transition "+(bar?'rotate-180':'')}><Ic n="down"/></span></button>
+   {bar&&<div><p className="text-xl md:text-2xl font-bold mt-2">{finalText||'No motion selected yet.'}</p>{slides[selected]&&<p className="text-sm mt-1"><b>Info slide:</b> {slides[selected]}</p>}</div>}</div>
+  <div className="grid lg:grid-cols-[17rem_1fr] gap-4">
+   <ol className={P+" p-2 self-start"}>{SPL.map((s,i)=><li key={i}><button onClick={()=>go(i)} className={"w-full text-left rounded-xl px-3 py-2.5 flex items-center gap-3 border-l-4 "+T[s.t].edge+" "+(i===idx?'bg-stone-100 dark:bg-zinc-800 font-bold':'opacity-70 hover:opacity-100')}>
+    <span className="w-6 text-sm text-stone-500 dark:text-zinc-400">{i+1}</span>
+    <span className="flex-1"><span className="block leading-tight">{s.n}</span><span className={"text-xs "+T[s.t].txt}>{tn(s.t)}</span></span>
+    <span className="clock text-xs text-stone-500 dark:text-zinc-400">{mmss(s.d)}<br/>{stats[i].a}/{stats[i].o}</span></button></li>)}</ol>
+   <div className={P+" border-t-4 "+tm.edge}>
+    <div className="flex flex-wrap items-baseline justify-between gap-2"><h2 className="text-2xl md:text-3xl font-extrabold">{sp.n}</h2><span className={"font-semibold "+tm.txt}>{tn(sp.t)}, speech {idx+1} of 8</span></div>
+    <div className="my-6 text-center">{edit!=null?<input autoFocus aria-label="Edit clock" className={"clock font-extrabold leading-none text-center bg-transparent w-full outline-none border-b-4 border-amber-400 "+digit} style={{fontSize:'clamp(4.5rem,22vw,14rem)'}} value={edit} onChange={e=>setEdit(e.target.value)} onBlur={applyEdit} onKeyDown={e=>{if(e.key==='Enter')applyEdit();if(e.key==='Escape')setEdit(null)}}/>
+     :<button title="Click to edit the time" className={"clock font-extrabold leading-none w-full "+digit} style={{fontSize:'clamp(4.5rem,22vw,14rem)'}} onClick={()=>{dc.pause();setEdit(f.t)}}>{f.t}</button>}
+     <div className="text-xs text-stone-500 dark:text-zinc-400 mt-1">Click the clock to type a time as MM:SS{tmode==='down'?' remaining, or +MM:SS for overtime':' elapsed'}. Enter applies.</div></div>
+    <div className="flex justify-center"><span className={"rounded-full px-5 py-2 text-lg md:text-xl font-bold ring-1 "+BADGE[col]}>{lab}</span></div>
+    <div className="relative h-3 rounded-full bg-stone-200 dark:bg-zinc-800 mt-6 overflow-hidden">
+     <div className={"h-full "+(col==='red'?'bg-red-500':col==='orange'?'bg-orange-500':tm.bar)} style={{width:Math.min(100,dc.ms/10/sp.d)+'%'}}/>
+     {cb.map(b=><div key={'c'+b.id} className="absolute top-0 bottom-0 w-1 bg-amber-400" style={{left:Math.min(100,b.e/sp.d*100)+'%'}}/>)}{!sp.reply&&[sp.o/sp.d,sp.x/sp.d].map(p=><div key={p} className="absolute top-0 bottom-0 w-0.5 bg-stone-900/50 dark:bg-white/60" style={{left:p*100+'%'}}/>)}</div>
+    {cb.length>0&&<div className="flex justify-center flex-wrap gap-2 mt-3 text-sm">{ups.length?ups.map((b,k)=><span key={b.id} className={"rounded-full px-3 py-1 ring-1 "+(k===0?'bg-amber-400/20 ring-amber-400 font-bold':'ring-stone-300 dark:ring-zinc-700 text-stone-500 dark:text-zinc-400')}>{k===0?'Next bell ':''}{bt(b.e)}{b.label?' '+b.label:''}{b.n>1?' x'+b.n:''}</span>):<span className="text-stone-500 dark:text-zinc-400">No more custom bells</span>}</div>}
+    <div className="flex justify-center gap-2 flex-wrap mt-6">
+     <button className={BP+" text-lg px-6"} onClick={td}><Ic n={dc.run?'pause':'play'}/>{dc.run?'Pause':dc.ms>0?'Resume':'Start'}</button>
+     <button className={BS} onClick={resetD}><Ic n="reset"/>Reset</button>
+     <button className={BS} disabled={idx===7} onClick={()=>go(idx+1)}><Ic n="next"/>Next speaker</button>
+     <button className={BS} onClick={()=>{ac();gavel()}}><Ic n="bell"/>Bell</button></div>
+    <div className="flex justify-center gap-2 flex-wrap mt-3"><button className={BS} disabled={idx===0} onClick={()=>go(idx-1)}>Previous speaker</button><button className={BS} onClick={()=>adj(-10)}>-10s</button><button className={BS} onClick={()=>adj(10)}>+10s</button></div>
+    <div className="grid grid-cols-2 gap-3 mt-4 max-w-md mx-auto">{[['a','POIs accepted'],['o','POIs offered']].map(([k,l])=><div key={k} className="rounded-xl bg-stone-100 dark:bg-zinc-800 p-3 text-center"><div className="text-sm">{l}</div><div className="flex items-center justify-center gap-3 mt-1"><button className={BS+" px-3 py-1"} onClick={()=>bump(idx,k,-1)}>-</button><span className="clock text-2xl w-8">{stats[idx][k]}</span><button className={BS+" px-3 py-1"} onClick={()=>bump(idx,k,1)}>+</button></div></div>)}</div>
+    <details className="mt-4 rounded-xl bg-stone-100 dark:bg-zinc-800 p-3"><summary className="cursor-pointer font-semibold">Custom bells for {sp.k} ({(bells[idx]||[]).length})</summary>
+     <div className="space-y-2 mt-3">{(bells[idx]||[]).map(b=><div key={b.id} className="flex flex-wrap items-center gap-2">
+      <input key={b.t} defaultValue={mmss(b.t)} aria-label="Timestamp MM:SS" className={INP+" clock"} style={{width:'5.5rem'}} onBlur={e=>upBell(b.id,{t:parseT(e.target.value)})}/>
+      <select aria-label="Elapsed or remaining" className={INP} style={{width:'auto'}} value={b.m} onChange={e=>upBell(b.id,{m:e.target.value})}><option value="e">Elapsed</option><option value="r">Remaining</option></select>
+      <input aria-label="Label" className={INP} style={{width:'8rem'}} placeholder="Label (optional)" value={b.label} onChange={e=>upBell(b.id,{label:e.target.value})}/>
+      <select aria-label="Ring count" className={INP} style={{width:'auto'}} value={b.n} onChange={e=>upBell(b.id,{n:+e.target.value})}><option value="1">Single</option><option value="2">Double</option><option value="3">Triple</option></select>
+      <button className={BS+" py-2"} onClick={()=>delBell(b.id)}>Remove</button></div>)}
+      <button className={BS} onClick={addBell}>Add bell</button></div></details>
+    <div className="flex justify-center items-center gap-3 flex-wrap mt-4 min-h-[3rem]">
+     <div className="inline-flex rounded-xl overflow-hidden border border-stone-300 dark:border-zinc-700">{[['down','Countdown'],['up','Stopwatch']].map(([k,l])=>
+      <button key={k} onClick={()=>setTmode(k)} className={"px-3 py-2 text-sm font-semibold "+(tmode===k?'bg-amber-500 text-zinc-950':'')}>{l}</button>)}</div>
+     {poiOpen&&<button className={B+" "+(poi.run?'bg-emerald-600 text-white':'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300')} onClick={poiBtn}>
+       {poi.run?'POI '+pf+'s (tap to stop)':'Start 15s POI'}</button>}
+     {sp.reply&&<span className="text-sm text-stone-500 dark:text-zinc-400">Reply speeches allow no POIs.</span>}</div>
+    
+   </div></div>
+  <div className={P+" flex flex-wrap items-center justify-between gap-3"}><span className="text-sm text-stone-500 dark:text-zinc-400">{idx===7&&f.s>=sp.d?'That was the final speech.':'Speech '+(idx+1)+' of 8'}</span><button className={BP} onClick={()=>setStage('oa')}>Continue to oral adjudications</button></div></div>;
+
+ const jn=i=>(adjNames.split(',')[i]||'').trim()||'Adjudicator '+(i+1);
+ const oi=Math.min(oaIdx,adjN-1);
+ const OA=<div className="space-y-5">
+  <div className={P+" flex items-center justify-between gap-3 flex-wrap"}><button className={BS} disabled={oi===0} onClick={()=>setOaIdx(oi-1)}>Previous OA</button><div className="text-center"><div className="text-xl font-extrabold">{jn(oi)}</div><div className="text-sm text-stone-500 dark:text-zinc-400">Oral adjudication {oi+1} of {adjN}</div></div><button className={BS} disabled={oi===adjN-1} onClick={()=>setOaIdx(oi+1)}>Next OA</button></div>
+  {Array.from({length:adjN},(_,i)=><div key={i+'-'+oaMin} className={i===oi?'':'hidden'}><OACard name={jn(i)} def={oaMin} active={i===oi}/></div>)}
+  <div className={P+" flex flex-wrap items-center justify-between gap-3"}><span className="text-sm text-stone-500 dark:text-zinc-400">Each timer keeps its time when you switch adjudicators.</span><button className={BP} onClick={()=>setStage('verdict')}>Continue to verdict</button></div></div>;
+ const splits=['Unanimous ('+adjN+'-0)',...Array.from({length:Math.floor((adjN-1)/2)},(_,j)=>'Split decision ('+(adjN-1-j)+'-'+(j+1)+')')];
+ const tt=times.map((t,i)=>i===idx?dc.ms:t);
+ const rows=SPL.map((s,i)=>{const a=Math.floor(tt[i]/1000);return{role:s.n,team:tn(s.t),target:mmss(s.d),actual:mmss(a),ot:a>s.d?mmss(a-s.d):'',acc:stats[i].a,off:stats[i].o}});
+ const split=verdict.split||splits[0];
+ const summary='Motion: '+(finalText||'')+'\n'+(verdict.win?'Verdict: '+tn(verdict.win)+' wins, '+split+'\n':'')+(verdict.best?'Best speaker: '+verdict.best+'\n':'')+'\n'+rows.map(r=>r.role+' ('+r.team+'): target '+r.target+', actual '+r.actual+(r.ot?', overtime '+r.ot:'')+', POIs accepted '+r.acc+', offered '+r.off).join('\n');
+ const csv='Role,Team,Target,Actual,Overtime,POIs accepted,POIs offered\n'+rows.map(r=>[r.role,'"'+r.team.replace(/"/g,'""')+'"',r.target,r.actual,r.ot,r.acc,r.off].join(',')).join('\n');
+ const copy=()=>{try{navigator.clipboard.writeText(summary).then(()=>setCopied(true))}catch(e){}};
+ const dl=async()=>{try{const d=window.claude&&await window.claude.use('downloads');if(d)await d.save({filename:'apd-round.csv',data:csv})}catch(e){}};
+ const vw=verdict.win;
+ const Verdict=verdict.shown&&vw?<div className={'rounded-3xl p-8 md:p-12 text-center border-2 '+T[vw].soft+' '+T[vw].edge}><div className="text-stone-500 dark:text-zinc-400">Motion</div><p className="text-xl md:text-3xl font-bold mb-6">{finalText}</p><div className={'text-4xl md:text-7xl font-extrabold '+T[vw].txt}>{tn(vw)} wins</div><div className="text-2xl md:text-3xl mt-4">{split}</div>{verdict.best&&<div className="mt-4 text-xl">Best speaker: <b>{verdict.best}</b></div>}<button className={BS+' mt-6'} onClick={()=>setVerdict({...verdict,shown:false})}>Back to controls</button></div>
+  :<div className="grid lg:grid-cols-[20rem_1fr] gap-5"><div className={P+' space-y-4 self-start'}><h2 className="text-xl font-extrabold">Verdict</h2>
+   <div className="grid grid-cols-2 gap-2">{['gov','opp'].map(t=><button key={t} onClick={()=>setVerdict({...verdict,win:t})} className={B+' text-sm '+(vw===t?T[t].solid:'bg-stone-200 dark:bg-zinc-800')}>{tn(t)} wins</button>)}</div>
+   <select className={INP} value={split} onChange={e=>setVerdict({...verdict,split:e.target.value})}>{splits.map(s=><option key={s}>{s}</option>)}</select>
+   <input className={INP} placeholder="Best speaker (optional)" value={verdict.best} onChange={e=>setVerdict({...verdict,best:e.target.value})}/>
+   <button className={BP+' w-full'} disabled={!vw} onClick={()=>setVerdict({...verdict,shown:true})}>Reveal verdict</button></div>
+  <div className={P+' space-y-4'}><h2 className="text-xl font-extrabold">Speech log</h2>
+   <div className="overflow-x-auto"><table className="w-full text-sm text-left"><thead><tr className="text-stone-500 dark:text-zinc-400"><th className="py-1 pr-3">Speaker</th><th className="pr-3">Team</th><th className="pr-3">Target</th><th className="pr-3">Actual</th><th className="pr-3">Overtime</th><th className="pr-3">POIs in</th><th>POIs out</th></tr></thead><tbody className="clock">{rows.map(r=><tr key={r.role} className="border-t border-stone-200 dark:border-zinc-800"><td className="py-1 pr-3">{r.role}</td><td className="pr-3">{r.team}</td><td className="pr-3">{r.target}</td><td className="pr-3">{r.actual}</td><td className="pr-3">{r.ot}</td><td className="pr-3">{r.acc}</td><td>{r.off}</td></tr>)}</tbody></table></div>
+   <div className="flex gap-2 flex-wrap"><button className={BS} onClick={copy}>{copied?'Copied':'Copy summary'}</button><button className={BS} onClick={dl}>Download CSV</button></div>
+   <p className="text-sm text-stone-500 dark:text-zinc-400">For a printable copy, use the artifact's Export to PDF.</p></div></div>;
+ return <div className="max-w-6xl mx-auto px-4 py-5">
+  <header className="flex flex-wrap items-center justify-between gap-3 mb-5">
+   <div><h1 className="text-2xl font-extrabold">APD Chair Desk</h1></div>
+   <nav className="flex gap-1 p-1 rounded-2xl bg-stone-200 dark:bg-zinc-900 overflow-x-auto">{STAGES.map(([k,l])=>
+    <button key={k} onClick={()=>setStage(k)} className={"px-3 py-2 rounded-xl text-sm font-semibold whitespace-nowrap "+(stage===k?'bg-amber-500 text-zinc-950':'hover:bg-stone-300 dark:hover:bg-zinc-800')}>{l}</button>)}</nav>
+   <div className="flex gap-2">
+    <button className={BS+" px-3"} title="Test sound" onClick={()=>{ac();testSound()}}><Ic n="bell"/>Test sound</button>
+    <button className={BS+" px-3"} aria-label="Toggle sound" onClick={()=>setSound(!sound)}><Ic n={sound?'vol':'mute'}/></button>
+    <button className={BS+" px-3"} onClick={()=>{if(cr){try{localStorage.removeItem('apd-state')}catch(e){}location.reload()}else{setCr(true);setTimeout(()=>setCr(false),3000)}}}>{cr?'Confirm reset':'New round'}</button>
+    <button className={BS+" px-3"} aria-label="Toggle theme" onClick={()=>setDark(!dark)}><Ic n={dark?'sun':'moon'}/></button></div></header>
+  {stage==='setup'?Setup:stage==='veto'?Veto:stage==='prep'?Prep:stage==='debate'?Debate:stage==='oa'?OA:Verdict}
+  <footer className="mt-8 text-sm text-stone-500 dark:text-zinc-400 text-center">Space starts or pauses. R resets. Right Arrow or N goes to the next speaker, Left Arrow to the previous. P logs an accepted POI. B sounds the bell.</footer>
+ </div>}
+ReactDOM.createRoot(document.getElementById('root')).render(<App/>);
+</script>
+</body>
+</html>
